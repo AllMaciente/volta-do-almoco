@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#4f8cff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Almoço" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>Volta do Almoço</title>
+  <style>
+    :root { --bg:#f6f8fb; --card:#fff; --ink:#1f2a37; --muted:#6b7280; --accent:#4f8cff; --ok:#2e9b6a; --warn:#e08a00; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--ink); padding:20px; }
+    .card { max-width:420px; margin:0 auto; background:var(--card); border-radius:18px; padding:22px; box-shadow:0 6px 20px rgba(0,0,0,.06); }
+    h1 { margin:0 0 6px; font-size:22px; }
+    p.sub { margin:0 0 18px; color:var(--muted); font-size:14px; }
+    label { display:block; font-size:14px; font-weight:600; margin:14px 0 6px; }
+    input[type="time"] { width:100%; padding:14px; font-size:20px; border:1px solid #d7dde7; border-radius:12px; background:#fff; }
+    .row { display:flex; gap:10px; margin-top:10px; }
+    button { flex:1; padding:13px 12px; font-size:15px; border:0; border-radius:12px; cursor:pointer; font-weight:600; }
+    .primary { background:var(--accent); color:#fff; }
+    .ghost { background:#eef3fb; color:#294a7a; }
+    .danger { background:#fdeaea; color:#a33; }
+    .results { margin-top:18px; background:#f7faff; border:1px solid #e3ebf8; border-radius:14px; padding:14px; }
+    .line { display:flex; justify-content:space-between; align-items:baseline; padding:8px 0; border-bottom:1px dashed #dbe6f5; }
+    .line:last-child { border-bottom:0; }
+    .k { color:var(--muted); font-size:14px; }
+    .v { font-size:20px; font-weight:700; }
+    .v.warn { color:var(--warn); }
+    .v.ok { color:var(--ok); }
+    .options { margin-top:16px; padding:14px; background:#fafaf7; border:1px solid #eee7d2; border-radius:14px; }
+    .opt { display:flex; align-items:center; gap:10px; margin:8px 0; font-size:14px; }
+    .opt input { width:20px; height:20px; }
+    .status { margin-top:16px; padding:14px; border-radius:12px; background:#f3f4f6; font-size:14px; line-height:1.45; min-height:48px; }
+    .status.live { background:#eefaf3; color:#1f6a49; }
+    .status.alerting { background:#fff4e5; color:#8a4b00; font-weight:600; }
+    .small { margin-top:14px; color:var(--muted); font-size:12px; line-height:1.45; }
+    #countdown { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>☁️ Volta do almoço</h1>
+    <p class="sub">Aviso <strong>7 min antes</strong> de voltar. A duração fica salva no celular.</p>
+
+    <label for="duration">Duração do almoço (padrão 1:12)</label>
+    <input type="time" id="duration" value="01:12" step="60" />
+    <div class="small" id="savedHint" style="margin:6px 0 0">Usando 1h12. Mude para o seu tempo normal; ele será salvo.</div>
+
+    <label for="start">Que horas você bateu o almoço?</label>
+    <input type="time" id="start" />
+    <div class="row">
+      <button class="ghost" id="nowBtn" type="button">Agora</button>
+      <button class="primary" id="calcBtn" type="button">Calcular</button>
+    </div>
+
+    <div class="results">
+      <div class="line"><span class="k">Saída</span><span class="v" id="outStart">--:--</span></div>
+      <div class="line"><span class="k">Aviso (7 min antes)</span><span class="v warn" id="outWarn">--:--</span></div>
+      <div class="line"><span class="k">Voltar às</span><span class="v ok" id="outReturn">--:--</span></div>
+    </div>
+
+    <div class="options">
+      <label style="margin:0 0 6px">Como avisar?</label>
+      <div class="opt"><input type="checkbox" id="optVibrate" checked /><label for="optVibrate" style="margin:0;font-weight:400">Vibrar o celular</label></div>
+      <div class="opt"><input type="checkbox" id="optSound" /><label for="optSound" style="margin:0;font-weight:400">Tocar som (use só se estiver de fone)</label></div>
+    </div>
+
+    <div class="row" style="margin-top:14px;">
+      <button class="primary" id="startTimer" type="button">Iniciar aviso</button>
+      <button class="danger" id="stopTimer" type="button">Parar</button>
+    </div>
+
+    <div class="status" id="status">Coloque o horário e toque em <strong>Iniciar aviso</strong>.</div>
+    <div class="small">O aviso dispara no horário marcado (7 min antes da volta). Para vibrar/soar, deixe esta página aberta. O som é um bipe simples — marque só se estiver de fone.</div>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    const DEFAULT_DURATION = 72;
+    const STORAGE_KEY = 'voltaAlmoco.duracao';
+    const WARN_BEFORE = 7;  // 7 min antes de voltar
+    let timerId = null;
+    let alertInterval = null;
+    let targetWarn = null;
+
+    const $ = (id) => document.getElementById(id);
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => pad(d.getHours()) + ':' + pad(d.getMinutes());
+
+    function parseTime(val) {
+      if (!val || !/^\d{2}:\d{2}$/.test(val)) return null;
+      const [h,m] = val.split(':').map(Number);
+      const d = new Date();
+      d.setHours(h, m, 0, 0);
+      return d;
+    }
+
+    function durationMinutes() {
+      const val = $('duration').value;
+      if (!val || !/^\d{2}:\d{2}$/.test(val)) return DEFAULT_DURATION;
+      const [h,m] = val.split(':').map(Number);
+      const total = h * 60 + m;
+      return total > 0 ? total : DEFAULT_DURATION;
+    }
+
+    function loadDuration() {
+      let saved = null;
+      try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) {}
+      if (saved && /^\d{1,3}:\d{2}$/.test(saved)) {
+        const [h,m] = saved.split(':').map(Number);
+        const total = h * 60 + m;
+        if (total > 0) $('duration').value = pad(h) + ':' + pad(m);
+      }
+      updateDurationHint();
+    }
+
+    function saveDuration() {
+      const mins = durationMinutes();
+      try { localStorage.setItem(STORAGE_KEY, pad(Math.floor(mins / 60)) + ':' + pad(mins % 60)); } catch (e) {}
+      updateDurationHint();
+    }
+
+    function updateDurationHint() {
+      const mins = durationMinutes();
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      const parts = [];
+      if (h) parts.push(h + 'h');
+      if (m) parts.push(m + 'min');
+      let saved = false;
+      try { saved = !!localStorage.getItem(STORAGE_KEY); } catch (e) {}
+      $('savedHint').textContent = 'Almoço de ' + parts.join('') + (saved ? ' (salvo neste celular).' : ' (padrão). Mude para salvar.');
+    }
+
+    function setNow() {
+      const now = new Date();
+      $('start').value = pad(now.getHours()) + ':' + pad(now.getMinutes());
+      calculate();
+    }
+
+    function calculate() {
+      const start = parseTime($('start').value);
+      if (!start) return null;
+      const ret = new Date(start.getTime() + durationMinutes() * 60000);
+      const warn = new Date(ret.getTime() - WARN_BEFORE * 60000);
+      $('outStart').textContent = fmt(start);
+      $('outWarn').textContent = fmt(warn);
+      $('outReturn').textContent = fmt(ret);
+      return { start, warn, ret };
+    }
+
+    function setStatus(msg, cls) {
+      const el = $('status');
+      el.className = 'status ' + (cls || '');
+      el.innerHTML = msg;
+    }
+
+    function stopAlerting() {
+      if (alertInterval) { clearInterval(alertInterval); alertInterval = null; }
+      if (navigator.vibrate) navigator.vibrate(0);
+    }
+
+    function stopTimer() {
+      if (timerId) { clearInterval(timerId); timerId = null; }
+      stopAlerting();
+      targetWarn = null;
+      setStatus('Aviso parado.', '');
+    }
+
+    function beep() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.value = 880;
+        g.gain.value = 0.08;
+        o.connect(g); g.connect(ctx.destination);
+        o.start();
+        setTimeout(() => { o.stop(); ctx.close(); }, 250);
+      } catch (e) {}
+    }
+
+    function doAlert() {
+      const vib = $('optVibrate').checked;
+      const snd = $('optSound').checked;
+      if (vib && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 500]);
+      if (snd) beep();
+    }
+
+    function fireAlert(times) {
+      stopAlerting();
+      setStatus('⏰ <strong>Faltam 7 minutos!</strong> Hora de se preparar para voltar (' + fmt(times.ret) + ').', 'alerting');
+      doAlert();
+      // repete a cada 20s até parar, para não perder
+      alertInterval = setInterval(doAlert, 20000);
+    }
+
+    function startTimer() {
+      const times = calculate();
+      if (!times) { setStatus('Escolha o horário que você saiu para o almoço.', ''); return; }
+      stopTimer();
+      targetWarn = times.warn;
+      // se o horário já passou hoje, assume que foi hoje e avisa
+      const now = new Date();
+      if (times.warn.getTime() <= now.getTime()) {
+        if (times.ret.getTime() > now.getTime()) {
+          setStatus('O aviso de 7 min já passou, mas você ainda tem até <strong>' + fmt(times.ret) + '</strong> para voltar.', 'alerting');
+        } else {
+          setStatus('Esse horário já passou. Confira a hora de saída.', '');
+        }
+        // mesmo assim dispara se estiver na janela dos 7 min
+        if (times.warn.getTime() <= now.getTime() && times.ret.getTime() > now.getTime()) {
+          fireAlert(times);
+        }
+        return;
+      }
+      tick(times);
+      timerId = setInterval(() => tick(times), 1000);
+    }
+
+    function tick(times) {
+      const now = new Date();
+      const ms = times.warn.getTime() - now.getTime();
+      if (ms <= 0) {
+        clearInterval(timerId); timerId = null;
+        fireAlert(times);
+        return;
+      }
+      const totalSec = Math.floor(ms / 1000);
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const count = (h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s));
+      setStatus('Aviso armado para <strong>' + fmt(times.warn) + '</strong>. Faltam <span id="countdown"><strong>' + count + '</strong></span> para o aviso (volta às ' + fmt(times.ret) + ').', 'live');
+    }
+
+    $('nowBtn').addEventListener('click', setNow);
+    $('calcBtn').addEventListener('click', calculate);
+    $('startTimer').addEventListener('click', startTimer);
+    $('stopTimer').addEventListener('click', stopTimer);
+    $('start').addEventListener('change', calculate);
+    $('duration').addEventListener('change', () => { saveDuration(); calculate(); });
+    $('duration').addEventListener('input', () => { updateDurationHint(); calculate(); });
+
+    // inicializa com hora atual
+    loadDuration();
+    setNow();
+  </script>
+</body>
+</html>
